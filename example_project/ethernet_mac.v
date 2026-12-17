@@ -1,4 +1,4 @@
-module reconciliation_decoder (
+module mac_decoder (
 	input			RGMII_NRESET,
 	input			RGMII_CLK,
 	input			RGMII_EN,
@@ -102,7 +102,7 @@ module reconciliation_decoder (
 	end
 endmodule
 
-module reconciliation_encoder (
+module mac_encoder (
 	input			SYS_CLK,
 	input			SYS_NRESET,
 
@@ -115,9 +115,10 @@ module reconciliation_encoder (
 	input			TX_NEXT_BYTE,
 	output	[7:0]	TX_DATA);
 
-	reg 			IN_BUF_NEXT_BYTE_DEBUG;
-	reg 			IN_BUF_LAST_BYTE_DEBUG;
-	reg 	[7:0]	IN_BUF_DATA_DEBUG;
+	reg 			IN_BUF_EN;
+	reg 			IN_BUF_NEXT_BYTE;
+	reg 			IN_BUF_LAST_BYTE;
+	reg 	[7:0]	IN_BUF_DATA;
 
 	wire 			CRC_EN;
 	wire 			CRC_LAST_BYTE;
@@ -166,13 +167,17 @@ module reconciliation_encoder (
 		
 	always@(posedge SYS_CLK or negedge SYS_NRESET) begin
 		if(!SYS_NRESET) begin
-			IN_BUF_NEXT_BYTE_DEBUG	<= 1'b0;
-			IN_BUF_LAST_BYTE_DEBUG	<= 1'b0;
-			IN_BUF_DATA_DEBUG		<= 8'd0;
+			IN_BUF_EN			<= 1'b0;
+			IN_BUF_NEXT_BYTE	<= 1'b0;
+			IN_BUF_LAST_BYTE	<= 1'b0;
+			IN_BUF_DATA			<= 8'd0;
 		end else begin
-			IN_BUF_NEXT_BYTE_DEBUG	<= NEXT_BYTE;
-			IN_BUF_LAST_BYTE_DEBUG	<= LAST_BYTE;
-			IN_BUF_DATA_DEBUG		<= DATA;
+			IN_BUF_EN			<= EN;
+			IN_BUF_NEXT_BYTE	<= NEXT_BYTE;
+			if(NEXT_BYTE) begin
+				IN_BUF_LAST_BYTE	<= LAST_BYTE;
+				IN_BUF_DATA			<= DATA;
+			end
 		end
 	end
 endmodule
