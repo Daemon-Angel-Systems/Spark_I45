@@ -113,7 +113,7 @@ module crc_checker(
 
 	assign	OUT_DATA		= LAST_4_BYTES[3];
 	assign	OUT_NEXT_BYTE	= IN_NEXT_BYTE && EN;
-	assign	OUT_LAST_BYTE	= IN_LAST_BYTE;
+	assign	OUT_LAST_BYTE	= IN_LAST_BYTE && OUT_NEXT_BYTE;
 
 	crc32 crc_calc(
 		.SYS_CLK			(CLK),
@@ -131,13 +131,10 @@ module crc_checker(
 			end
 			LAST_BYTE_REG	<= 1'b0;
 		end else begin 
-			LAST_BYTE_REG	<= IN_LAST_BYTE;
+			LAST_BYTE_REG	<= OUT_LAST_BYTE;
 			CRC_REG			<= CRC;
 			if(LAST_BYTE_REG) begin
 				CNTR	<= 3'd0;
-				for(i = 0; i < 4; i = i + 1) begin
-					LAST_4_BYTES[i]	<= 8'd0;
-				end
 			end else if(IN_NEXT_BYTE) begin
 				if(!EN) begin
 					CNTR	<= CNTR	+ 3'd1;
@@ -151,20 +148,6 @@ module crc_checker(
 	end
 endmodule
 
-//Appends the Ethernet FCS to a frame.
-//
-//Interface (unchanged):
-//  IN_*  : upstream is first-word-fall-through. IN_EN says the head byte is valid,
-//          IN_LAST_BYTE marks the last byte of a frame (only meaningful with IN_EN),
-//          IN_NEXT_BYTE pops the head byte. A pop while IN_EN is low must be ignored.
-//  OUT_* : OUT_EN says OUT_DATA is valid, OUT_NEXT_BYTE takes it (only counted with OUT_EN).
-//
-//Structure: a two-entry elastic buffer (E0 is the output entry, E1 the skid entry).
-//IN_NEXT_BYTE only depends on registers, so there is no combinational path from
-//OUT_NEXT_BYTE to IN_NEXT_BYTE, and a full byte per clock still flows.
-//After the last byte of a frame is popped nothing more is popped until the FCS has been sent.
-
-//Written by Anthropic's Claude Code
 module crc_appender(
 	input			CLK,
 	input			NRESET,
@@ -179,104 +162,63 @@ module crc_appender(
 	output			OUT_LAST_BYTE,
 	output	[7:0]	OUT_DATA);
 
-	reg 	[7:0]	E0_DATA, E1_DATA;
-	reg 			E0_LAST, E1_LAST;
-	reg 			E0_VLD,  E1_VLD;		//E1_VLD implies E0_VLD
-
-	reg 			HOLD;					//last byte popped: stop popping until the FCS has been sent
-	reg 			LAST_POP_D;				//the last byte was popped in the previous cycle
-	reg 			SEND_CRC;
-	reg 	[1:0]	CRC_CNTR;
+	reg 	[7:0]	DATA		[1:0];
+	reg 	[1:0]	EN;
+	reg 	[1:0]	LAST_BYTE;
 	reg 	[7:0]	CRC_REG		[3:0];
+	reg 	[1:0]	CRC_CNTR;
+	reg 			SEND_CRC;
+	
 
+	wire 			NEXT_BYTE;
 	wire	[31:0]	CRC;
+	wire 			LOAD_CRC;
 
 	integer i;
 
-	assign	IN_NEXT_BYTE	= !E1_VLD && !HOLD;
-	wire			POP				= IN_NEXT_BYTE && IN_EN;
-
-	assign	OUT_EN			= E0_VLD || SEND_CRC;
-	assign	OUT_DATA		= SEND_CRC ? CRC_REG[CRC_CNTR] : E0_DATA;
-	assign	OUT_LAST_BYTE	= SEND_CRC && CRC_CNTR == 2'd3;
-
-	wire			TAKE			= OUT_NEXT_BYTE && OUT_EN;
-	wire			TAKE_DATA		= TAKE && !SEND_CRC;
-
-	//crc32 ignores a write that coincides with LAST_BYTE and resets on it, so LAST_BYTE is given
-	//one cycle after the last write, which is also the one cycle in which CRC is final
+	assign	NEXT_BYTE		= OUT_NEXT_BYTE || LOAD_CRC;
+	assign	IN_NEXT_BYTE	= NEXT_BYTE && !SEND_CRC;
+	assign	OUT_DATA		= SEND_CRC ? CRC_REG[CRC_CNTR] : DATA[1];
+	assign	OUT_EN			= EN[1] || SEND_CRC;
+	assign	OUT_LAST_BYTE	= CRC_CNTR == 2'd3;
+	assign	LOAD_CRC		= IN_EN && !EN[1];
+	
 	crc32 crc_calc(
 		.SYS_CLK			(CLK),
 		.NRESET				(NRESET),
-		.WRITE_EN			(POP),
+		.WRITE_EN			(IN_NEXT_BYTE),
 		.DATA_IN			(IN_DATA),
-		.LAST_BYTE			(LAST_POP_D),
+		.LAST_BYTE			(LAST_BYTE[1]),
 		.CRC_OUT			(CRC));
 
 	always@(posedge CLK or negedge NRESET) begin
 		if(!NRESET) begin
-			E0_DATA			<= 8'd0;
-			E1_DATA			<= 8'd0;
-			E0_LAST			<= 1'b0;
-			E1_LAST			<= 1'b0;
-			E0_VLD			<= 1'b0;
-			E1_VLD			<= 1'b0;
-			HOLD			<= 1'b0;
-			LAST_POP_D		<= 1'b0;
-			SEND_CRC		<= 1'b0;
-			CRC_CNTR		<= 2'd0;
+			DATA[0]			<= 8'h00;
+			DATA[1]			<= 8'h00;
+			EN				<= 2'h0;
+			LAST_BYTE		<= 2'h0;
 			for(i = 0; i < 4; i = i + 1) begin
 				CRC_REG[i]	<= 8'd0;
 			end
-		end else begin
-			LAST_POP_D		<= POP && IN_LAST_BYTE;
-			if(POP && IN_LAST_BYTE) begin
-				HOLD		<= 1'b1;
-			end
+			CRC_CNTR		<= 2'd0;
+			SEND_CRC		<= 1'b0;
+		end else begin 
+			if(NEXT_BYTE) begin
+				EN			<= {EN[0], IN_EN};
+				DATA[0]		<= IN_DATA;
+				DATA[1]		<= DATA[0];
+				LAST_BYTE	<= {LAST_BYTE[0], IN_LAST_BYTE};
 
-			//two-entry buffer
-			if(E1_VLD) begin								//full: nothing is popped
-				if(TAKE_DATA) begin
-					E0_DATA	<= E1_DATA;
-					E0_LAST	<= E1_LAST;
-					E1_VLD	<= 1'b0;
+				SEND_CRC	<= SEND_CRC ? !OUT_LAST_BYTE : LAST_BYTE[1];
+				if(SEND_CRC) begin
+					CRC_CNTR	<= CRC_CNTR + 2'd1;
 				end
-			end else if(E0_VLD) begin
-				if(TAKE_DATA) begin
-					if(POP) begin
-						E0_DATA	<= IN_DATA;
-						E0_LAST	<= IN_LAST_BYTE;
-					end else begin
-						E0_VLD	<= 1'b0;
-					end
-				end else if(POP) begin
-					E1_DATA	<= IN_DATA;
-					E1_LAST	<= IN_LAST_BYTE;
-					E1_VLD	<= 1'b1;
-				end
-			end else if(POP) begin
-				E0_DATA		<= IN_DATA;
-				E0_LAST		<= IN_LAST_BYTE;
-				E0_VLD		<= 1'b1;
-			end
 
-			//CRC is final in the cycle after the last write, and only then
-			if(LAST_POP_D) begin
-				CRC_REG[3]	<= CRC[31:24]; 
-				CRC_REG[2]	<= CRC[23:16]; 
-				CRC_REG[1]	<= CRC[15:8];
-				CRC_REG[0]	<= CRC[7:0];
-			end
-
-			//the last data byte has been taken: send the FCS, least significant byte first
-			if(TAKE_DATA && E0_LAST) begin
-				SEND_CRC	<= 1'b1;
-				CRC_CNTR	<= 2'd0;
-			end else if(TAKE && SEND_CRC) begin
-				CRC_CNTR	<= CRC_CNTR + 2'd1;
-				if(OUT_LAST_BYTE) begin
-					SEND_CRC	<= 1'b0;
-					HOLD		<= 1'b0;
+				if(LAST_BYTE[0]) begin
+					CRC_REG[3]	<= CRC[31:24]; 
+					CRC_REG[2]	<= CRC[23:16]; 
+					CRC_REG[1]	<= CRC[15:8];
+					CRC_REG[0]	<= CRC[7:0];
 				end
 			end
 		end
