@@ -149,7 +149,7 @@ module device_manager(
 			.DATA_RATE				(ASYNC_LINK_RATE[i]),
 			.LINK_UP				(ASYNC_LINK_ACTIVE[i]));
 
-		reconciliation_decoder reconciliation_decoder_inst(
+		mac_decoder mac_decoder_inst(
 			.RGMII_NRESET			(RGMII_NRESET[i]),
 			.RGMII_CLK				(RX_CLK[i]),
 			.RGMII_EN				(RX_EN[i]),
@@ -166,7 +166,7 @@ module device_manager(
 			.ACCEPT					(IN_ACCEPT[i]),
 			.FLUSH					(IN_FLUSH[i]));
 
-		reconciliation_encoder reconciliation_encoder_inst(
+		mac_encoder mac_encoder_inst(
 			.SYS_CLK				(CLK_125MHZ),
 			.SYS_NRESET				(SYS_NRESET),
 
@@ -194,6 +194,21 @@ module device_manager(
 			.RGMII_TX_DATA			(RGMII_TX_DATA[3+(4*i):4*i]),
 			.RGMII_TX_CTL			(RGMII_TX_CTL[i]));
 	end
+
+	reflect_demo reflect_demo_inst(
+		.CLK_125MHZ		(CLK_125MHZ),
+		.NRESET			(SYS_NRESET),
+
+		.RX_NEXT_BYTE	(IN_NEXT_BYTE),
+		.RX_LAST_BYTE	(IN_LAST_BYTE),
+		.RX_DATA		(IN_DATA),
+		.RX_ACCEPT		(IN_ACCEPT),
+		.RX_FLUSH		(IN_FLUSH),
+
+		.TX_EN			(OUT_EN),
+		.TX_DATA		(OUT_DATA),
+		.TX_NEXT_BYTE	(OUT_NEXT_BYTE),
+		.TX_LAST_BYTE	(OUT_LAST_BYTE));
 
 	smi smi_interface(
 		.CLK		(CLK_125MHZ),
@@ -262,22 +277,22 @@ module device_manager(
 
 			SMI_CONFIG_STATE		<= 1'b0;
 			SMI_END_PHY				<= 1'b0;
+			LINK_ACTIVE[0] 			<= 8'h00;
 
 			`ifndef SYNTHESIS //Skip over the initialization commands to expedite simulation
 				SMI_INSTR_CNTR		<= 9'd10;
 				SMI_ADDR_CNTR		<= 3'd6;
 				SMI_ADDR_CNTR_PLUS1	<= 3'd7;
-				LINK_ACTIVE[0] 		<= 8'hFF;
+				
 			`else 
 				SMI_INSTR_CNTR		<= 9'd0; 
 				SMI_ADDR_CNTR 		<= 3'd0; 
 				SMI_ADDR_CNTR_PLUS1	<= 3'd1;
-				LINK_ACTIVE[0] 		<= 8'b11011000;
 			`endif
 			LINK_ACTIVE[1] 			<= 8'h00;	
 
 			for(j = 0; j < 8; j = j + 1) begin
-				LINK_RATE[0][j]		<= 2'b10;
+				LINK_RATE[0][j]		<= 2'b00;
 				LINK_RATE[1][j]		<= 2'b00;
 			end
 
