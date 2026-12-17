@@ -105,11 +105,10 @@ module ecp5_rgmii_tx(
 	reg 	[1:0]	CTL;
 	reg 			SDR_EN;
 	reg 			X_HOLD;	// TX_EN^TX_ER of the nibble whose TXC falling edge is at count 0
+	reg 			CLK_TICK;
 	
 	wire 			DDR;
 	wire 			FAST_EHTERNET;
-
-	wire 			CLK_TICK;
 
 	wire 			CLK_BUFF;
 	wire 	[3:0]	DATA_BUFF;
@@ -119,7 +118,6 @@ module ecp5_rgmii_tx(
 
 	assign	DDR				= DATA_RATE[1];
 	assign	FAST_EHTERNET	= DATA_RATE[0];
-	assign	CLK_TICK		= CNTR == (FAST_EHTERNET ? 6'd4 : 6'd49);
 	assign	TX_READY		= DDR || (CLK_TICK && SDR_EN);
 	
 	for(j = 0; j < 4; j = j + 1) begin
@@ -162,12 +160,13 @@ module ecp5_rgmii_tx(
 
 	always@ (posedge CLK_125MHZ) begin
 		if(!NRESET) begin
-			CLK		<= 2'b00;
-			CTL		<= 2'b00;
-			DATA	<= 8'h00;
-			CNTR	<= 6'd0;
-			SDR_EN	<= 1'b0;
-			X_HOLD	<= 1'b0;
+			CLK			<= 2'b00;
+			CTL			<= 2'b00;
+			DATA		<= 8'h00;
+			CNTR		<= 6'd0;
+			SDR_EN		<= 1'b0;
+			X_HOLD		<= 1'b0;
+			CLK_TICK	<= 1'b0;
 		end else begin
 			if(DDR)	begin
 				CLK		<= 2'b01;
@@ -184,9 +183,10 @@ module ecp5_rgmii_tx(
 				DATA	<= SDR_EN ? {2{TX_DATA[7:4]}} : {2{TX_DATA[3:0]}};
 			end
 			
-			X_HOLD <= TX_DV ^ TX_ER;
+			X_HOLD 		<= TX_DV ^ TX_ER;
 
-			CNTR	<= CLK_TICK ? 6'd0 : CNTR + 6'd1;
+			CLK_TICK	<= CNTR == (FAST_EHTERNET ? 6'd3 : 6'd48);
+			CNTR		<= CLK_TICK ? 6'd0 : CNTR + 6'd1;
 	
 			if(CLK_TICK) begin
 				SDR_EN	<= ~SDR_EN;
