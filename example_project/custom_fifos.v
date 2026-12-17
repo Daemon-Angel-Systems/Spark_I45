@@ -55,7 +55,7 @@ module sync_fifo_no_delay #(parameter DEPTH=8, DATA_WIDTH=8, PTR_LEN=$clog2(DEPT
             EMPTY_REG		<= 1'b1;
 			`ifndef SYNTHESIS
 				for(i=0; i < DEPTH; i = i + 1) begin
-					FIFO[i]							<= {DATA_WIDTH{1'b0}};
+					FIFO[i]	<= {DATA_WIDTH{1'b0}};
 				end
 			`endif
 		end else begin
@@ -178,11 +178,11 @@ module async_fifo #(parameter DEPTH=8, DATA_WIDTH=8, PTR_LEN=$clog2(DEPTH)) (
 		end
 	end
 
-	always@(posedge WRITE_CLK or negedge WRITE_NRESET) begin
+	always@(posedge WRITE_CLK) begin
 		if(!WRITE_NRESET) begin
 			`ifndef SYNTHESIS   
 				for(i=0; i < DEPTH; i = i + 1) begin
-					FIFO[i]							<= ZERO;
+					FIFO[i]							<= {DATA_WIDTH{1'b0}};
 				end
 			`endif
 
