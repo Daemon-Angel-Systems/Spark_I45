@@ -162,33 +162,33 @@ module crc_appender(
 	output			OUT_LAST_BYTE,
 	output	[7:0]	OUT_DATA);
 
-	reg 	[7:0]	DATA		[1:0];
-	reg 	[1:0]	EN;
-	reg 	[1:0]	LAST_BYTE;
-	reg 	[7:0]	CRC_REG		[3:0];
-	reg 	[1:0]	CRC_CNTR;
-	reg 			SEND_CRC;
-	
+	reg		[7:0]	DATA		[1:0];
+	reg		[1:0]	EN;
+	reg		[1:0]	LAST_BYTE;
+	reg		[7:0]	CRC_REG		[3:0];
+	reg		[1:0]	CRC_CNTR;
+	reg				SEND_CRC;
+	reg 			CAPTURE;
 
-	wire 			NEXT_BYTE;
+	wire 			LOAD;
+	wire			NEXT_BYTE;
 	wire	[31:0]	CRC;
-	wire 			LOAD_CRC;
 
 	integer i;
 
-	assign	NEXT_BYTE		= OUT_NEXT_BYTE || LOAD_CRC;
-	assign	IN_NEXT_BYTE	= NEXT_BYTE && !SEND_CRC;
+	assign	LOAD			= IN_EN && !CAPTURE;
+	assign	NEXT_BYTE		= !SEND_CRC && (!EN[1] || OUT_NEXT_BYTE);
+	assign	IN_NEXT_BYTE	= NEXT_BYTE && LOAD;
 	assign	OUT_DATA		= SEND_CRC ? CRC_REG[CRC_CNTR] : DATA[1];
 	assign	OUT_EN			= EN[1] || SEND_CRC;
-	assign	OUT_LAST_BYTE	= CRC_CNTR == 2'd3;
-	assign	LOAD_CRC		= IN_EN && !EN[1];
+	assign	OUT_LAST_BYTE	= SEND_CRC && CRC_CNTR == 2'd3;
 	
 	crc32 crc_calc(
 		.SYS_CLK			(CLK),
 		.NRESET				(NRESET),
 		.WRITE_EN			(IN_NEXT_BYTE),
 		.DATA_IN			(IN_DATA),
-		.LAST_BYTE			(LAST_BYTE[1]),
+		.LAST_BYTE			(CAPTURE),
 		.CRC_OUT			(CRC));
 
 	always@(posedge CLK or negedge NRESET) begin
@@ -202,24 +202,30 @@ module crc_appender(
 			end
 			CRC_CNTR		<= 2'd0;
 			SEND_CRC		<= 1'b0;
+			CAPTURE			<= 1'b0;
 		end else begin 
 			if(NEXT_BYTE) begin
-				EN			<= {EN[0], IN_EN};
+				EN			<= {EN[0], LOAD};
 				DATA[0]		<= IN_DATA;
 				DATA[1]		<= DATA[0];
-				LAST_BYTE	<= {LAST_BYTE[0], IN_LAST_BYTE};
+				LAST_BYTE	<= {LAST_BYTE[0], IN_LAST_BYTE && LOAD};
+			end
+			
+			CAPTURE		<= IN_NEXT_BYTE && IN_LAST_BYTE;
 
-				SEND_CRC	<= SEND_CRC ? !OUT_LAST_BYTE : LAST_BYTE[1];
+			if(CAPTURE) begin
+				CRC_REG[3]	<= CRC[31:24]; 
+				CRC_REG[2]	<= CRC[23:16]; 
+				CRC_REG[1]	<= CRC[15:8];
+				CRC_REG[0]	<= CRC[7:0];
+			end
+
+			if(OUT_NEXT_BYTE) begin
 				if(SEND_CRC) begin
 					CRC_CNTR	<= CRC_CNTR + 2'd1;
 				end
 
-				if(LAST_BYTE[0]) begin
-					CRC_REG[3]	<= CRC[31:24]; 
-					CRC_REG[2]	<= CRC[23:16]; 
-					CRC_REG[1]	<= CRC[15:8];
-					CRC_REG[0]	<= CRC[7:0];
-				end
+				SEND_CRC	<= SEND_CRC ? CRC_CNTR != 2'd3 : EN[1] && LAST_BYTE[1];
 			end
 		end
 	end
